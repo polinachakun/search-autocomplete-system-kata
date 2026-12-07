@@ -24,6 +24,8 @@ class AutocompleteSystem {
 
         private final StringBuilder current = new StringBuilder();
 
+        private  TrieNode cursor=root;
+
         public synchronized List<String> input(char c) {
 
             if (c == '#') {
@@ -50,13 +52,18 @@ class AutocompleteSystem {
             rwLock.readLock().lock();
 
             try {
-                TrieNode node = findPrefix(current.toString());
+                if (cursor != null) {
+                    cursor = cursor.children.get(c);
+                } else {
+                    // Perhaps another session added a sentence with this prefix.
+                    cursor = findPrefix(current.toString());
+                }
 
-                if (node == null) {
+                if (cursor == null) {
                     return new ArrayList<>();
                 }
 
-                return new ArrayList<>(node.top3);
+                return new ArrayList<>(cursor.top3);
 
             } finally {
                 rwLock.readLock().unlock();
