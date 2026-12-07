@@ -1,9 +1,10 @@
 import java.util.*;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 class AutocompleteSystem {
 
     private final Map<String, Integer> frequency;    // 1. Sentence -> frequency
-    private final StringBuilder current;             // 2. What the user has typed so far
 
     private static class TrieNode {
         // links to the next characters
@@ -14,9 +15,32 @@ class AutocompleteSystem {
 
     private final TrieNode root = new TrieNode();
 
+    // guards the shared data: frequency and the Trie
+    private final ReadWriteLock rwLock = new ReentrantReadWriteLock();
+
+    // session behind the single-user API from the problem statement
+    private final Session defaultSession = new Session();
+
+    public class Session {
+        // 2. What the user has typed so far; each session has its own
+        private final StringBuilder current = new StringBuilder();
+
+        // synchronized protects current if one session is called from several threads
+        public synchronized List<String> input(char c) {
+
+            if (c == '#') {
+                save(current.toString());
+                current.setLength(0);
+                return new ArrayList<>();
+            }
+
+            current.append(c);
+            return search(current.toString());
+        }
+    }
+
     public AutocompleteSystem(String[] sentences, int[] times) {
         frequency = new HashMap<>();
-        current = new StringBuilder();
 
         for (int i = 0; i < sentences.length; i++) {
             frequency.merge(sentences[i], times[i], Integer::sum);
@@ -80,29 +104,39 @@ class AutocompleteSystem {
         }
     }
 
+    public Session newSession() {
+        return new Session();
+    }
+
     public List<String> input(char c) {
+        return defaultSession.input(c);
+    }
 
-        if (c == '#') {
-            String sentence = current.toString();
-
+    // write: the frequency and every top3 on the path change atomically for readers
+    private void save(String sentence) {
+        rwLock.writeLock().lock();
+        try {
             frequency.merge(sentence, 1, Integer::sum);
-
-            // save the new sentence into the Trie
             insert(sentence);
-
-            current.setLength(0);
-            return new ArrayList<>();
+        } finally {
+            rwLock.writeLock().unlock();
         }
+    }
 
-        current.append(c);
+    // read: searches run in parallel and return a copy of top3
+    private List<String> search(String prefix) {
+        rwLock.readLock().lock();
+        try {
+            // 3. find the prefix node in the Trie: its top 3 is already computed
+            TrieNode node = findPrefix(prefix);
 
-        // 3. find the prefix node in the Trie: its top 3 is already computed
-        TrieNode node = findPrefix(current.toString());
+            if (node == null) {
+                return new ArrayList<>();
+            }
 
-        if (node == null) {
-            return new ArrayList<>();
+            return new ArrayList<>(node.top3);
+        } finally {
+            rwLock.readLock().unlock();
         }
-
-        return new ArrayList<>(node.top3);
     }
 }
