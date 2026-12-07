@@ -8,8 +8,8 @@ class AutocompleteSystem {
     private static class TrieNode {
         // links to the next characters
         Map<Character, TrieNode> children = new HashMap<>();
-        // set when a sentence ends at this node; holds its text
-        String sentence;
+        // top three sentences for this prefix
+        List<String> top3 = new ArrayList<>();
     }
 
     private final TrieNode root = new TrieNode();
@@ -33,9 +33,10 @@ class AutocompleteSystem {
         for (char c : sentence.toCharArray()) {
             node.children.putIfAbsent(c, new TrieNode());
             node = node.children.get(c);
-        }
 
-        node.sentence = sentence;
+            // update the top 3 for the current prefix
+            updateTop3(node, sentence);
+        }
     }
 
     private TrieNode findPrefix(String prefix) {
@@ -52,14 +53,30 @@ class AutocompleteSystem {
         return node;
     }
 
-    private void dfs(TrieNode node, List<String> matches) {
+    private void updateTop3(TrieNode node, String sentence) {
 
-        if (node.sentence != null) {
-            matches.add(node.sentence);
+        // 1. Add the sentence if it is not in the top 3 yet
+        if (!node.top3.contains(sentence)) {
+            node.top3.add(sentence);
         }
 
-        for (TrieNode child : node.children.values()) {
-            dfs(child, matches);
+        // 2. Sort at most 4 candidates
+        node.top3.sort((a, b) -> {
+            int byFrequency = Integer.compare(
+                frequency.get(b),
+                frequency.get(a)
+            );
+
+            if (byFrequency != 0) {
+                return byFrequency;
+            }
+
+            return a.compareTo(b);
+        });
+
+        // 3. If there are 4 sentences, drop the last one
+        if (node.top3.size() > 3) {
+            node.top3.remove(3);
         }
     }
 
@@ -79,33 +96,13 @@ class AutocompleteSystem {
 
         current.append(c);
 
-        // 3. Find sentences with the given prefix
-        String prefix = current.toString();
-        List<String> matches = new ArrayList<>();
+        // 3. find the prefix node in the Trie: its top 3 is already computed
+        TrieNode node = findPrefix(current.toString());
 
-        TrieNode node = findPrefix(prefix);
-
-        if (node != null) {
-            dfs(node, matches);
+        if (node == null) {
+            return new ArrayList<>();
         }
 
-        // 4. Sort: frequency DESC, ASCII order ASC
-        matches.sort((a, b) -> {
-            int byFrequency = Integer.compare(
-                frequency.get(b),
-                frequency.get(a)
-            );
-
-            if (byFrequency != 0) {
-                return byFrequency;
-            }
-
-            return a.compareTo(b);
-        });
-
-        // 5. Return at most three sentences
-        return new ArrayList<>(
-            matches.subList(0, Math.min(3, matches.size()))
-        );
+        return new ArrayList<>(node.top3);
     }
 }
